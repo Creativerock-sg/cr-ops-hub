@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Creative Rock Ops Hub</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = { theme: { extend: { colors: {
+  indigo: { 50:"#f4f5f7",100:"#e9ebee",200:"#d3d6dc",300:"#b4b9c2",400:"#8c929d",500:"#5d636d",600:"#2b2e33",700:"#1f2124",800:"#141517",900:"#0b0b0c" }
+} } } };
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/react@18/umd/react.production.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -15,21 +20,21 @@
   .mono { font-family: 'JetBrains Mono', monospace; }
   body {
     background:
-      radial-gradient(1000px 500px at 0% 0%, rgba(99,102,241,0.08), transparent 60%),
-      radial-gradient(1000px 500px at 100% 0%, rgba(217,70,239,0.08), transparent 60%),
-      #fbfaff;
+      radial-gradient(1000px 500px at 0% 0%, rgba(30,32,36,0.06), transparent 60%),
+      radial-gradient(1000px 500px at 100% 0%, rgba(160,166,176,0.14), transparent 60%),
+      #f7f7f9;
   }
   .accent {
-    background-image: linear-gradient(135deg, #4f46e5, #a855f7);
+    background-image: linear-gradient(135deg, #0d0d0e, #3b3e44);
   }
   .accent-text {
-    background-image: linear-gradient(135deg, #4f46e5, #d946ef);
+    background-image: linear-gradient(135deg, #0d0d0e, #6b7079);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
   }
   ::-webkit-scrollbar { width:8px; height:8px; }
-  ::-webkit-scrollbar-thumb { background:#c7d2fe; border-radius:8px; }
+  ::-webkit-scrollbar-thumb { background:#c4c8d0; border-radius:8px; }
 </style>
 </head>
 <body class="min-h-screen text-zinc-900">
@@ -1386,7 +1391,19 @@ function deleteWarehouseItemModal(item){
       <button onclick="App.confirmDeleteWarehouseItem()" class="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-sm font-medium">Delete</button>
     </div>`, "max-w-[380px]");
 }
+/* Manpower access: set to false when the planner is ready to open up */
+const MANPOWER_UNDER_CONSTRUCTION = true;
+function manpowerLocked(){ return MANPOWER_UNDER_CONSTRUCTION && !ui.unlocked; }
+function unlockManpower(){ requireAdmin(() => render()); }
 function renderManpowerTab(){
+  if (manpowerLocked()) {
+    return `<div class="max-w-md mx-auto text-center py-20">
+      <div class="text-5xl mb-4">🚧</div>
+      <h2 class="text-xl font-semibold mb-2">Under construction</h2>
+      <p class="text-sm text-zinc-500 mb-6">The Manpower planner is not open yet. Please check back soon.</p>
+      <button onclick="App.unlockManpower()" class="px-4 py-2 rounded-xl bg-white border border-zinc-200 text-xs text-zinc-500 hover:bg-zinc-50">Admin access</button>
+    </div>`;
+  }
   return `<div id="manpower-root"></div>`;
 }
 
@@ -1773,7 +1790,7 @@ window.App = {
   setReportFilter, onPersonSearchInput, exportCsv,
   onWhSearchInput, setWhCategory, setWhGroup, setWhFilter, jumpWh, jumpWhEl, onWhFormGroupChange, openAddWarehouseItem, openEditWarehouseItem, saveWarehouseItemForm,
   openDeleteWarehouseItem, confirmDeleteWarehouseItem, toggleWarehouseStatusFields,
-  submitPin, submitLogin, closeModal, lockNow
+  submitPin, submitLogin, closeModal, lockNow, unlockManpower
 };
 
 /* ===================== INIT ===================== */
@@ -1790,14 +1807,14 @@ window.App = {
 const MANPOWER_ROW_ID = "main";
 
 const ROLE_COLORS = {
-  default: { bg: "#EDEAE2", text: "#4A4640", border: "#D8D3C6" },
+  default: { bg: "#E9EBEE", text: "#3C4048", border: "#D3D6DC" },
 };
 
 const PALETTE = [
   { bg: "#E4EDE7", text: "#2C5240", border: "#BFD6C8" },
   { bg: "#EFE6DC", text: "#7A4A26", border: "#DEC9AF" },
   { bg: "#E6E9F0", text: "#33436E", border: "#C7CEE0" },
-  { bg: "#F2E5E2", text: "#8A3D2E", border: "#E3C4BB" },
+  { bg: "#F2E5E2", text: "#000000", border: "#E3C4BB" },
   { bg: "#EAE6EF", text: "#54417A", border: "#D2C7E2" },
 ];
 
@@ -1887,7 +1904,7 @@ function MiniCalendar({ value, onChange, highlightDate, minDate, onClose }) {
         left: 0,
         zIndex: 30,
         background: "#fff",
-        border: "1px solid #D8D3C6",
+        border: "1px solid #D3D6DC",
         borderRadius: 8,
         padding: 10,
         marginTop: 4,
@@ -1896,15 +1913,15 @@ function MiniCalendar({ value, onChange, highlightDate, minDate, onClose }) {
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-        <button type="button" onClick={prevMonth} style={{ background: "transparent", padding: "2px 8px", color: "#837C6B", fontSize: 14 }}>
+        <button type="button" onClick={prevMonth} style={{ background: "transparent", padding: "2px 8px", color: "#7B8089", fontSize: 14 }}>
           ‹
         </button>
         <div style={{ fontSize: 13, fontWeight: 600 }}>{monthLabel}</div>
-        <button type="button" onClick={nextMonth} style={{ background: "transparent", padding: "2px 8px", color: "#837C6B", fontSize: 14 }}>
+        <button type="button" onClick={nextMonth} style={{ background: "transparent", padding: "2px 8px", color: "#7B8089", fontSize: 14 }}>
           ›
         </button>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2, fontSize: 10, color: "#A69F8C", marginBottom: 4, textAlign: "center" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 2, fontSize: 10, color: "#A3A8B0", marginBottom: 4, textAlign: "center" }}>
         {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
           <div key={i}>{d}</div>
         ))}
@@ -1932,8 +1949,8 @@ function MiniCalendar({ value, onChange, highlightDate, minDate, onClose }) {
                 fontSize: 12,
                 borderRadius: 5,
                 border: isStart ? "2px solid #6B7F6F" : "1px solid transparent",
-                background: isSelected ? "#2E2B24" : isStart ? "#EAF0EC" : "transparent",
-                color: disabled ? "#D8D3C6" : isSelected ? "#fff" : "#2E2B24",
+                background: isSelected ? "#1A1A1D" : isStart ? "#EAF0EC" : "transparent",
+                color: disabled ? "#D3D6DC" : isSelected ? "#fff" : "#1A1A1D",
                 cursor: disabled ? "not-allowed" : "pointer",
                 fontWeight: isStart ? 600 : 400,
               }}
@@ -1953,7 +1970,7 @@ function MiniCalendar({ value, onChange, highlightDate, minDate, onClose }) {
         <button
           type="button"
           onClick={onClose}
-          style={{ marginTop: 8, width: "100%", background: "#F5F3ED", color: "#837C6B", fontSize: 12, padding: "5px 0" }}
+          style={{ marginTop: 8, width: "100%", background: "#F4F5F7", color: "#7B8089", fontSize: 12, padding: "5px 0" }}
         >
           Close
         </button>
@@ -2004,7 +2021,7 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
 
   if (data.people.length === 0) {
     return (
-      <div style={{ color: "#A69F8C", fontSize: 14, padding: "20px 0" }}>
+      <div style={{ color: "#A3A8B0", fontSize: 14, padding: "20px 0" }}>
         Add staff on the Staff / Crew tab to see them on the calendar.
       </div>
     );
@@ -2043,7 +2060,7 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
           <div style={{ fontSize: 12, fontWeight: 600, color: "#6B7F6F", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: 8 }}>
             This month's events
           </div>
-          <div ref={eventsScrollRef} style={{ overflowX: "auto", border: "1px solid #EBE7DC", borderRadius: 10 }}>
+          <div ref={eventsScrollRef} style={{ overflowX: "auto", border: "1px solid #E6E8EC", borderRadius: 10 }}>
             <table style={{ borderCollapse: "collapse", fontSize: 12, width: "100%", tableLayout: "fixed" }}>
               <thead>
                 <tr>
@@ -2051,10 +2068,10 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                     style={{
                       position: "sticky",
                       left: 0,
-                      background: "#F5F3ED",
+                      background: "#F4F5F7",
                       width: nameColWidth,
-                      borderBottom: "1px solid #EBE7DC",
-                      borderRight: "1px solid #EBE7DC",
+                      borderBottom: "1px solid #E6E8EC",
+                      borderRight: "1px solid #E6E8EC",
                       textAlign: "left",
                       padding: "6px 10px",
                       fontWeight: 600,
@@ -2075,9 +2092,9 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                           width: dayColWidthPct,
                           padding: "6px 4px",
                           fontWeight: 500,
-                          color: weekend ? "#B3543F" : "#837C6B",
-                          background: weekend ? "#F8EFE9" : "#F5F3ED",
-                          borderBottom: "1px solid #EBE7DC",
+                          color: weekend ? "#1F2124" : "#7B8089",
+                          background: weekend ? "#F8EFE9" : "#F4F5F7",
+                          borderBottom: "1px solid #E6E8EC",
                           textAlign: "center",
                         }}
                       >
@@ -2094,7 +2111,7 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                   lane.forEach((ev, i) => {
                     if (ev.startDay > cursor) {
                       cells.push(
-                        <td key={`gap-${i}`} colSpan={ev.startDay - cursor} style={{ padding: "3px 0", borderBottom: "1px solid #F0EEE6" }} />
+                        <td key={`gap-${i}`} colSpan={ev.startDay - cursor} style={{ padding: "3px 0", borderBottom: "1px solid #EFF0F3" }} />
                       );
                     }
                     const bg = projectColorMap[ev.project.id];
@@ -2105,7 +2122,7 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                         title={`${ev.project.name}: ${fmtDate(ev.project.startDate)} – ${fmtDate(ev.project.endDate)}`}
                         style={{
                           padding: "5px 6px",
-                          borderBottom: "1px solid #F0EEE6",
+                          borderBottom: "1px solid #EFF0F3",
                           background: bg,
                           color: "#fff",
                           fontSize: 11,
@@ -2124,7 +2141,7 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                   });
                   if (cursor <= daysInMonth) {
                     cells.push(
-                      <td key="gap-end" colSpan={daysInMonth - cursor + 1} style={{ padding: "3px 0", borderBottom: "1px solid #F0EEE6" }} />
+                      <td key="gap-end" colSpan={daysInMonth - cursor + 1} style={{ padding: "3px 0", borderBottom: "1px solid #EFF0F3" }} />
                     );
                   }
                   return (
@@ -2135,12 +2152,12 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                           position: "sticky",
                           left: 0,
                           background: "#fff",
-                          borderRight: "1px solid #EBE7DC",
-                          borderBottom: "1px solid #F0EEE6",
+                          borderRight: "1px solid #E6E8EC",
+                          borderBottom: "1px solid #EFF0F3",
                           padding: "5px 10px",
                           fontSize: 11,
                           fontWeight: 600,
-                          color: "#2E2B24",
+                          color: "#1A1A1D",
                           width: nameColWidth,
                           overflow: "hidden",
                           textOverflow: "ellipsis",
@@ -2159,12 +2176,12 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
       )}
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-        <button style={{ background: "#EDEAE2", color: "#2E2B24" }} onClick={prevMonth}>← Prev</button>
+        <button style={{ background: "#E9EBEE", color: "#1A1A1D" }} onClick={prevMonth}>← Prev</button>
         <div style={{ fontSize: 15, fontWeight: 600 }}>{monthLabel}</div>
-        <button style={{ background: "#EDEAE2", color: "#2E2B24" }} onClick={nextMonth}>Next →</button>
+        <button style={{ background: "#E9EBEE", color: "#1A1A1D" }} onClick={nextMonth}>Next →</button>
       </div>
 
-      <div ref={gridScrollRef} style={{ overflow: "auto", border: "1px solid #EBE7DC", borderRadius: 10, maxHeight: "calc(100vh - 420px)" }}>
+      <div ref={gridScrollRef} style={{ overflow: "auto", border: "1px solid #E6E8EC", borderRadius: 10, maxHeight: "calc(100vh - 420px)" }}>
         <table style={{ borderCollapse: "collapse", fontSize: 12, width: "100%", tableLayout: "fixed" }}>
           <thead>
             <tr>
@@ -2173,13 +2190,13 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                   position: "sticky",
                   left: 0,
                   top: 0,
-                  background: "#F5F3ED",
+                  background: "#F4F5F7",
                   textAlign: "left",
                   padding: "8px 10px",
                   fontWeight: 600,
                   width: nameColWidth,
-                  borderBottom: "1px solid #EBE7DC",
-                  borderRight: "1px solid #EBE7DC",
+                  borderBottom: "1px solid #E6E8EC",
+                  borderRight: "1px solid #E6E8EC",
                   zIndex: 3,
                 }}
               >
@@ -2196,9 +2213,9 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                       top: 0,
                       padding: "8px 4px",
                       fontWeight: 500,
-                      color: weekend ? "#B3543F" : "#837C6B",
-                      background: weekend ? "#F8EFE9" : "#F5F3ED",
-                      borderBottom: "1px solid #EBE7DC",
+                      color: weekend ? "#1F2124" : "#7B8089",
+                      background: weekend ? "#F8EFE9" : "#F4F5F7",
+                      borderBottom: "1px solid #E6E8EC",
                       width: dayColWidthPct,
                       textAlign: "center",
                       zIndex: 2,
@@ -2225,7 +2242,7 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                       style={{
                         position: "sticky",
                         left: 0,
-                        background: "#F0EEE6",
+                        background: "#EFF0F3",
                         padding: "5px 10px",
                         fontWeight: 600,
                         fontSize: 11,
@@ -2248,8 +2265,8 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                       background: "#fff",
                       padding: "5px 10px",
                       fontWeight: 500,
-                      borderBottom: "1px solid #F0EEE6",
-                      borderRight: "1px solid #EBE7DC",
+                      borderBottom: "1px solid #EFF0F3",
+                      borderRight: "1px solid #E6E8EC",
                       width: nameColWidth,
                       overflow: "hidden",
                       textOverflow: "ellipsis",
@@ -2281,7 +2298,7 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
                         style={{
                           padding: "5px 3px",
                           textAlign: "center",
-                          borderBottom: "1px solid #F0EEE6",
+                          borderBottom: "1px solid #EFF0F3",
                           background: c ? c.bg : "transparent",
                           color: c ? c.text : "#C9C4B8",
                           fontSize: 10,
@@ -2304,7 +2321,7 @@ function CalendarGrid({ data, peopleById, projectsById, calYear, calMonth, setCa
         </table>
       </div>
 
-      <div style={{ display: "flex", gap: 16, marginTop: 12, fontSize: 12, color: "#837C6B", flexWrap: "wrap", alignItems: "center" }}>
+      <div style={{ display: "flex", gap: 16, marginTop: 12, fontSize: 12, color: "#7B8089", flexWrap: "wrap", alignItems: "center" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ width: 10, height: 10, background: "linear-gradient(135deg, #E4572E, #2E86AB)", borderRadius: 2, display: "inline-block" }} />
           On a project (color matches that event above)
@@ -2708,8 +2725,8 @@ function ManpowerPlanner() {
       style={{
         fontFamily:
           "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-        background: "#FAF8F4",
-        color: "#2E2B24",
+        background: "#F8F9FA",
+        color: "#1A1A1D",
         minHeight: "100vh",
         padding: "0",
       }}
@@ -2718,12 +2735,12 @@ function ManpowerPlanner() {
         * { box-sizing: border-box; }
         input, select, button, textarea { font-family: inherit; }
         input[type="text"], input[type="date"], select {
-          border: 1px solid #D8D3C6;
+          border: 1px solid #D3D6DC;
           border-radius: 6px;
           padding: 8px 10px;
           font-size: 14px;
           background: #fff;
-          color: #2E2B24;
+          color: #1A1A1D;
           outline: none;
         }
         input:focus, select:focus {
@@ -2747,15 +2764,15 @@ function ManpowerPlanner() {
           padding: 10px 16px;
           font-size: 14px;
           font-weight: 500;
-          color: #837C6B;
+          color: #7B8089;
           border-bottom: 2px solid transparent;
           border-radius: 0;
         }
-        .tab-btn.active { color: #2E2B24; border-bottom: 2px solid #6B7F6F; }
-        .tab-btn:hover { opacity: 1; color: #2E2B24; }
+        .tab-btn.active { color: #1A1A1D; border-bottom: 2px solid #6B7F6F; }
+        .tab-btn:hover { opacity: 1; color: #1A1A1D; }
         .card {
           background: #fff;
-          border: 1px solid #EBE7DC;
+          border: 1px solid #E6E8EC;
           border-radius: 10px;
           padding: 16px;
         }
@@ -2769,11 +2786,11 @@ function ManpowerPlanner() {
         }
         .icon-btn {
           background: transparent;
-          color: #A69F8C;
+          color: #A3A8B0;
           padding: 4px 8px;
           font-size: 13px;
         }
-        .icon-btn:hover { color: #B3543F; }
+        .icon-btn:hover { color: #1F2124; }
       `}</style>
 
       <div style={{ width: "100%", margin: "0 auto", padding: "28px 20px 60px" }}>
@@ -2787,12 +2804,12 @@ function ManpowerPlanner() {
         </div>
 
         {saveError && (
-          <div style={{ background: "#F8E9E4", border: "1px solid #E6C4B8", color: "#8A3D2E", padding: "10px 14px", borderRadius: 8, marginBottom: 16, fontSize: 13 }}>
+          <div style={{ background: "#F8E9E4", border: "1px solid #E6C4B8", color: "#000000", padding: "10px 14px", borderRadius: 8, marginBottom: 16, fontSize: 13 }}>
             {saveError}
           </div>
         )}
 
-        <div style={{ display: "flex", gap: 4, borderBottom: "1px solid #EBE7DC", marginBottom: 22 }}>
+        <div style={{ display: "flex", gap: 4, borderBottom: "1px solid #E6E8EC", marginBottom: 22 }}>
           {[
             ["calendar", "Calendar"],
             ["board", "Projects"],
@@ -2814,7 +2831,7 @@ function ManpowerPlanner() {
               <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>New project</div>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
                 <div style={{ flex: "1 1 220px" }}>
-                  <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Project name</label>
+                  <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Project name</label>
                   <input
                     type="text"
                     style={{ width: "100%" }}
@@ -2824,7 +2841,7 @@ function ManpowerPlanner() {
                   />
                 </div>
                 <div style={{ position: "relative" }}>
-                  <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Start date</label>
+                  <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Start date</label>
                   <input
                     type="text"
                     readOnly
@@ -2845,7 +2862,7 @@ function ManpowerPlanner() {
                   )}
                 </div>
                 <div style={{ position: "relative" }}>
-                  <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>End date</label>
+                  <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>End date</label>
                   <input
                     type="text"
                     readOnly
@@ -2865,20 +2882,20 @@ function ManpowerPlanner() {
                   )}
                 </div>
                 <div style={{ flex: "1 1 200px" }}>
-                  <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Rooms / venues (optional, comma-separated)</label>
+                  <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Rooms / venues (optional, comma-separated)</label>
                   <input type="text" style={{ width: "100%" }} value={newProjectRooms} onChange={(e) => setNewProjectRooms(e.target.value)} placeholder="e.g. Main Ballroom, Junior Ballroom" />
                 </div>
-                <button style={{ background: "#2E2B24", color: "#fff" }} onClick={addProject}>
+                <button style={{ background: "#1A1A1D", color: "#fff" }} onClick={addProject}>
                   Add project
                 </button>
               </div>
               {formError && tab === "board" && !assignProjectId && (
-                <div style={{ color: "#B3543F", fontSize: 13, marginTop: 8 }}>{formError}</div>
+                <div style={{ color: "#1F2124", fontSize: 13, marginTop: 8 }}>{formError}</div>
               )}
             </div>
 
             {sortedProjects.length === 0 && (
-              <div style={{ color: "#A69F8C", fontSize: 14, padding: "20px 0" }}>
+              <div style={{ color: "#A3A8B0", fontSize: 14, padding: "20px 0" }}>
                 No projects yet. Add one above to start assigning people.
               </div>
             )}
@@ -2891,7 +2908,7 @@ function ManpowerPlanner() {
                     <div>
                       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
                         <div style={{ flex: "1 1 200px" }}>
-                          <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Project name</label>
+                          <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Project name</label>
                           <input
                             type="text"
                             style={{ width: "100%" }}
@@ -2900,7 +2917,7 @@ function ManpowerPlanner() {
                           />
                         </div>
                         <div style={{ position: "relative" }}>
-                          <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Start date</label>
+                          <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Start date</label>
                           <input
                             type="text"
                             readOnly
@@ -2921,7 +2938,7 @@ function ManpowerPlanner() {
                           )}
                         </div>
                         <div style={{ position: "relative" }}>
-                          <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>End date</label>
+                          <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>End date</label>
                           <input
                             type="text"
                             readOnly
@@ -2941,7 +2958,7 @@ function ManpowerPlanner() {
                           )}
                         </div>
                         <div style={{ flex: "1 1 200px" }}>
-                          <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Rooms / venues (optional, comma-separated)</label>
+                          <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Rooms / venues (optional, comma-separated)</label>
                           <input
                             type="text"
                             style={{ width: "100%" }}
@@ -2950,10 +2967,10 @@ function ManpowerPlanner() {
                             placeholder="e.g. Main Ballroom, Junior Ballroom"
                           />
                         </div>
-                        <button style={{ background: "#2E2B24", color: "#fff" }} onClick={saveEditProject}>
+                        <button style={{ background: "#1A1A1D", color: "#fff" }} onClick={saveEditProject}>
                           Save
                         </button>
-                        <button style={{ background: "#EDEAE2", color: "#2E2B24" }} onClick={cancelEditProject}>
+                        <button style={{ background: "#E9EBEE", color: "#1A1A1D" }} onClick={cancelEditProject}>
                           Cancel
                         </button>
                         <button className="icon-btn" onClick={() => removeProject(proj.id)}>
@@ -2961,14 +2978,14 @@ function ManpowerPlanner() {
                         </button>
                       </div>
                       {formError && (
-                        <div style={{ color: "#B3543F", fontSize: 13, marginTop: 8 }}>{formError}</div>
+                        <div style={{ color: "#1F2124", fontSize: 13, marginTop: 8 }}>{formError}</div>
                       )}
                     </div>
                   ) : (
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                       <div>
                         <div style={{ fontSize: 15, fontWeight: 600 }}>{proj.name}</div>
-                        <div style={{ fontSize: 13, color: "#837C6B", marginTop: 2 }}>
+                        <div style={{ fontSize: 13, color: "#7B8089", marginTop: 2 }}>
                           {fmtDate(proj.startDate)} – {fmtDate(proj.endDate)}
                         </div>
                         {proj.rooms && proj.rooms.length > 0 && (
@@ -2988,28 +3005,28 @@ function ManpowerPlanner() {
                   )}
 
                   {assignProjectId === proj.id && (
-                    <div style={{ marginTop: 14, padding: 14, background: "#F5F3ED", borderRadius: 8 }}>
+                    <div style={{ marginTop: 14, padding: 14, background: "#F4F5F7", borderRadius: 8 }}>
                       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 14 }}>
                         <div>
-                          <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Start</label>
+                          <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Start</label>
                           <input type="date" value={assignStart} onChange={(e) => setAssignStart(e.target.value)} />
                         </div>
                         <div>
-                          <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>End</label>
+                          <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>End</label>
                           <input type="date" value={assignEnd} onChange={(e) => setAssignEnd(e.target.value)} />
                         </div>
-                        <button style={{ background: "#2E2B24", color: "#fff" }} onClick={confirmAssign}>
+                        <button style={{ background: "#1A1A1D", color: "#fff" }} onClick={confirmAssign}>
                           Confirm{assignPersonIds.length > 0 ? ` (${assignPersonIds.length})` : ""}
                         </button>
                         <button
-                          style={{ background: "transparent", color: "#837C6B" }}
+                          style={{ background: "transparent", color: "#7B8089" }}
                           onClick={cancelEditProject}
                         >
                           Cancel
                         </button>
                       </div>
 
-                      <div style={{ fontSize: 12, color: "#837C6B", marginBottom: 8 }}>
+                      <div style={{ fontSize: 12, color: "#7B8089", marginBottom: 8 }}>
                         Select people by department
                       </div>
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 16 }}>
@@ -3031,7 +3048,7 @@ function ManpowerPlanner() {
                                   <div key={p.id} style={{ padding: "3px 0" }}>
                                     <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
                                       <input type="checkbox" checked={checked} onChange={() => togglePersonSelected(p.id)} />
-                                      <span style={{ color: conflicts.length > 0 ? "#B3543F" : "inherit", fontWeight: conflicts.length > 0 ? 600 : 400 }}>{p.name}</span>
+                                      <span style={{ color: conflicts.length > 0 ? "#1F2124" : "inherit", fontWeight: conflicts.length > 0 ? 600 : 400 }}>{p.name}</span>
                                       {conflicts.length > 0 && (
                                         <span
                                           title={`Already on ${conflicts.map((c) => projectsById[c.projectId]?.name).filter(Boolean).join(", ")}`}
@@ -3095,7 +3112,7 @@ function ManpowerPlanner() {
                         );
                       })()}
                       {formError && (
-                        <div style={{ color: "#B3543F", fontSize: 13, marginTop: 8 }}>{formError}</div>
+                        <div style={{ color: "#1F2124", fontSize: 13, marginTop: 8 }}>{formError}</div>
                       )}
                     </div>
                   )}
@@ -3109,11 +3126,11 @@ function ManpowerPlanner() {
                           <div
                             key={a.id}
                             className="pill"
-                            style={{ background: "#EDEAE2", borderColor: "#D8D3C6", color: "#2E2B24", display: "flex", alignItems: "center", gap: 6 }}
+                            style={{ background: "#E9EBEE", borderColor: "#D3D6DC", color: "#1A1A1D", display: "flex", alignItems: "center", gap: 6 }}
                           >
                             {person.name}
                             {a.role && (
-                              <span style={{ background: "#D8D3C6", color: "#2E2B24", borderRadius: 4, padding: "1px 6px", fontSize: 11, fontWeight: 600 }}>
+                              <span style={{ background: "#D3D6DC", color: "#1A1A1D", borderRadius: 4, padding: "1px 6px", fontSize: 11, fontWeight: 600 }}>
                                 {a.role}
                               </span>
                             )}
@@ -3145,11 +3162,11 @@ function ManpowerPlanner() {
               <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Add staff / crew</div>
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
                 <div style={{ flex: "1 1 200px" }}>
-                  <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Name</label>
+                  <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Name</label>
                   <input type="text" style={{ width: "100%" }} value={newPersonName} onChange={(e) => setNewPersonName(e.target.value)} placeholder="e.g. Amirah Yusof" />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Department</label>
+                  <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Department</label>
                   <select style={{ width: "100%" }} value={newPersonDept} onChange={(e) => setNewPersonDept(e.target.value)}>
                     <option value="">Select…</option>
                     {DEPARTMENTS.map((d) => (
@@ -3158,21 +3175,21 @@ function ManpowerPlanner() {
                   </select>
                 </div>
                 <div style={{ flex: "1 1 200px" }}>
-                  <label style={{ fontSize: 12, color: "#837C6B", display: "block", marginBottom: 4 }}>Role / skill tags (optional, comma-separated)</label>
+                  <label style={{ fontSize: 12, color: "#7B8089", display: "block", marginBottom: 4 }}>Role / skill tags (optional, comma-separated)</label>
                   <input type="text" style={{ width: "100%" }} value={newPersonRoles} onChange={(e) => setNewPersonRoles(e.target.value)} placeholder="e.g. Mixer, Boom op" />
                 </div>
-                <button style={{ background: "#2E2B24", color: "#fff" }} onClick={addPerson}>
+                <button style={{ background: "#1A1A1D", color: "#fff" }} onClick={addPerson}>
                   Add staff
                 </button>
               </div>
               {formError && tab === "people" && (
-                <div style={{ color: "#B3543F", fontSize: 13, marginTop: 8 }}>{formError}</div>
+                <div style={{ color: "#1F2124", fontSize: 13, marginTop: 8 }}>{formError}</div>
               )}
             </div>
 
             <div style={{ overflowY: "auto", maxHeight: "calc(100vh - 340px)", paddingRight: 4 }}>
             {data.people.length === 0 && (
-              <div style={{ color: "#A69F8C", fontSize: 14, padding: "20px 0" }}>No staff added yet.</div>
+              <div style={{ color: "#A3A8B0", fontSize: 14, padding: "20px 0" }}>No staff added yet.</div>
             )}
 
             {(() => {
@@ -3181,7 +3198,7 @@ function ManpowerPlanner() {
                   return (
                     <div key={p.id} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                       <div>
-                        <label style={{ fontSize: 11, color: "#837C6B", display: "block", marginBottom: 3 }}>Name</label>
+                        <label style={{ fontSize: 11, color: "#7B8089", display: "block", marginBottom: 3 }}>Name</label>
                         <input
                           type="text"
                           style={{ width: "100%" }}
@@ -3190,7 +3207,7 @@ function ManpowerPlanner() {
                         />
                       </div>
                       <div>
-                        <label style={{ fontSize: 11, color: "#837C6B", display: "block", marginBottom: 3 }}>Department</label>
+                        <label style={{ fontSize: 11, color: "#7B8089", display: "block", marginBottom: 3 }}>Department</label>
                         <select style={{ width: "100%" }} value={editPersonDept} onChange={(e) => setEditPersonDept(e.target.value)}>
                           <option value="">Select…</option>
                           {DEPARTMENTS.map((d) => (
@@ -3199,7 +3216,7 @@ function ManpowerPlanner() {
                         </select>
                       </div>
                       <div>
-                        <label style={{ fontSize: 11, color: "#837C6B", display: "block", marginBottom: 3 }}>Role / skill tags</label>
+                        <label style={{ fontSize: 11, color: "#7B8089", display: "block", marginBottom: 3 }}>Role / skill tags</label>
                         <input
                           type="text"
                           style={{ width: "100%" }}
@@ -3208,12 +3225,12 @@ function ManpowerPlanner() {
                           placeholder="e.g. Mixer, Boom op"
                         />
                       </div>
-                      {formError && <div style={{ color: "#B3543F", fontSize: 12 }}>{formError}</div>}
+                      {formError && <div style={{ color: "#1F2124", fontSize: 12 }}>{formError}</div>}
                       <div style={{ display: "flex", gap: 8, marginTop: 2 }}>
-                        <button style={{ background: "#2E2B24", color: "#fff" }} onClick={saveEditPerson}>
+                        <button style={{ background: "#1A1A1D", color: "#fff" }} onClick={saveEditPerson}>
                           Save
                         </button>
-                        <button style={{ background: "#EDEAE2", color: "#2E2B24" }} onClick={cancelEditPerson}>
+                        <button style={{ background: "#E9EBEE", color: "#1A1A1D" }} onClick={cancelEditPerson}>
                           Cancel
                         </button>
                         <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={() => removePerson(p.id)}>
@@ -3259,7 +3276,7 @@ function ManpowerPlanner() {
                           <span className="pill" style={{ background: deptColor.bg, borderColor: deptColor.border, color: deptColor.text }}>
                             {dept}
                           </span>
-                          <span style={{ fontSize: 12, color: "#A69F8C" }}>
+                          <span style={{ fontSize: 12, color: "#A3A8B0" }}>
                             {members.length} {members.length === 1 ? "person" : "people"}
                           </span>
                         </div>
@@ -3275,7 +3292,7 @@ function ManpowerPlanner() {
                     if (unassigned.length === 0) return null;
                     return (
                       <div style={{ marginBottom: 22 }}>
-                        <div style={{ fontSize: 12, color: "#A69F8C", marginBottom: 10 }}>No department</div>
+                        <div style={{ fontSize: 12, color: "#A3A8B0", marginBottom: 10 }}>No department</div>
                         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, alignItems: "start" }}>
                           {unassigned.map(renderPersonCard)}
                         </div>
