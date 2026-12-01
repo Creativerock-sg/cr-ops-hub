@@ -33,6 +33,23 @@ tailwind.config = { theme: { extend: { colors: {
     background-clip: text;
     color: transparent;
   }
+
+  /* ---- Phone layout fixes ---- */
+  body { overflow-wrap: anywhere; }
+  #warehouse-grid-wrap, #inventory-grid-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  @media (max-width: 700px) {
+    header .max-w-\[1200px\] { flex-wrap: wrap; row-gap: 8px; }
+    header h1 { font-size: 13px !important; }
+    header img { max-height: 34px; width: auto; }
+    #lock-badge-text { white-space: nowrap; }
+    header .max-w-\[1200px\].flex.gap-2 { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+    header .max-w-\[1200px\].flex.gap-2::-webkit-scrollbar { display: none; }
+    header .max-w-\[1200px\].flex.gap-2 > button { flex: 0 0 auto; white-space: nowrap; padding-left: 12px; padding-right: 12px; }
+    #warehouse-grid-wrap table { min-width: 880px; }
+    #inventory-grid-wrap table { min-width: 640px; }
+    main { padding-left: 12px; padding-right: 12px; }
+    .mono { word-break: break-word; }
+  }
   ::-webkit-scrollbar { width:8px; height:8px; }
   ::-webkit-scrollbar-thumb { background:#c4c8d0; border-radius:8px; }
 </style>
