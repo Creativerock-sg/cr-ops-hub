@@ -1044,12 +1044,13 @@ function rowToDO(r){
 }
 function doRowsOf(o){ return ((o.data&&o.data.rows)||[]).filter(r => String(r.d||"").trim()); }
 function doOutstanding(o){
-  return doRowsOf(o).filter(r => r.t && (parseFloat(r.ret)||0) < (parseFloat(r.q)||1));
+  if (o.type === "return") return [];
+  return doRowsOf(o).filter(r => (parseFloat(r.ret)||0) < (parseFloat(r.q)||1));
 }
 function doStatus(o){
   if (!o.signed) return "Draft";
-  const coll = doRowsOf(o).filter(r => r.t);
-  if (!coll.length) return "Completed";
+  const coll = doRowsOf(o);
+  if (o.type === "return" || !coll.length) return "Completed";
   const out = doOutstanding(o);
   if (!out.length) return "Returned";
   const anyRet = coll.some(r => (parseFloat(r.ret)||0) > 0);
@@ -1063,14 +1064,14 @@ function doNextNo(dateStr){
 }
 function doBlankForm(){
   const d = todayStr();
-  return { doNo:doNextNo(d), date:d, type:"delivery", projNo:"", projName:"", venue:"", client:"", contact:"", address:"", phone:"", delDate:"", driver:"", vehicle:"",
+  return { doNo:doNextNo(d), date:d, type:"delivery", client:"", contact:"", address:"", phone:"", delDate:"", driver:"", vehicle:"",
     remarks:"", issuedBy:"", issuedDate:"", receivedBy:"", receivedDate:"", custEmail:"", opsEmail:"", sig1:"", sig2:"",
-    rows:[{d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""},{d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""},{d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""}] };
+    rows:[{d:"",q:"",u:"",r:"",ret:""},{d:"",q:"",u:"",r:"",ret:""},{d:"",q:"",u:"",r:"",ret:""}] };
 }
 function doFormFromRecord(o){
   const f = Object.assign(doBlankForm(), o.data||{});
   f.doNo = o.doNo; f.date = o.date||f.date; f.type = o.type||f.type;
-  if (!f.rows || !f.rows.length) f.rows = [{d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""}];
+  if (!f.rows || !f.rows.length) f.rows = [{d:"",q:"",u:"",r:"",ret:""}];
   return f;
 }
 
@@ -1097,7 +1098,7 @@ function renderDOTab(){
     <div class="flex flex-col sm:flex-row gap-3">
       <div class="relative flex-1">
         <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400">${ICON.search}</span>
-        <input oninput="App.onDoSearchInput(this.value)" value="${esc(ui.doSearch)}" placeholder="Search DO no., job, client, venue..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm outline-none focus:ring-2 focus:ring-indigo-500/30">
+        <input oninput="App.onDoSearchInput(this.value)" value="${esc(ui.doSearch)}" placeholder="Search DO no., client, address..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm outline-none focus:ring-2 focus:ring-indigo-500/30">
       </div>
       <button onclick="App.openNewDO()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl accent text-white text-sm font-medium hover:bg-black">${ICON.plus} New Delivery Order</button>
     </div>
@@ -1116,19 +1117,19 @@ function renderDOList(){
     if (ui.doFilter==="Completed" && s!=="Completed") return false;
     if (!q) return true;
     const d = o.data||{};
-    return [o.doNo,o.jobNo,o.eventName,o.client,d.venue,d.contact].join(" ").toLowerCase().includes(q);
+    return [o.doNo,o.client,d.address,d.contact,d.phone].join(" ").toLowerCase().includes(q);
   }).sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.doNo).localeCompare(String(a.doNo)));
   if (!list.length) { wrap.innerHTML = `<div class="text-center py-16 text-zinc-400 text-sm">${state.deliveryOrders.length?"No delivery orders match":"No delivery orders yet. Click “New Delivery Order” to create the first one."}</div>`; return; }
   wrap.innerHTML = `<div class="bg-white border border-zinc-200 rounded-2xl overflow-x-auto"><table class="w-full text-sm" style="min-width:760px">
     <thead><tr class="text-left text-[11px] uppercase tracking-wide text-zinc-500 border-b border-zinc-200">
-      <th class="px-3 py-2.5">DO No.</th><th class="px-3 py-2.5">Date</th><th class="px-3 py-2.5">Type</th><th class="px-3 py-2.5">Job / Event</th><th class="px-3 py-2.5">Client</th><th class="px-3 py-2.5">Status</th><th class="px-3 py-2.5">To collect</th>
+      <th class="px-3 py-2.5">DO No.</th><th class="px-3 py-2.5">Date</th><th class="px-3 py-2.5">Type</th><th class="px-3 py-2.5">Address</th><th class="px-3 py-2.5">Client</th><th class="px-3 py-2.5">Status</th><th class="px-3 py-2.5">To collect</th>
     </tr></thead><tbody>${list.map(o => {
       const s = doStatus(o), out = doOutstanding(o);
       return `<tr onclick="App.openDO('${o.id}')" class="border-b border-zinc-100 hover:bg-zinc-50 cursor-pointer align-top">
         <td class="px-3 py-2.5 mono font-semibold whitespace-nowrap">${esc(o.doNo)}</td>
         <td class="px-3 py-2.5 whitespace-nowrap">${esc(o.date)}</td>
         <td class="px-3 py-2.5 whitespace-nowrap text-zinc-600">${esc(DO_TYPES[o.type]||o.type).split(" ")[0]}</td>
-        <td class="px-3 py-2.5"><div class="font-medium">${esc(o.jobNo)} ${esc(o.eventName)}</div><div class="text-xs text-zinc-500">${esc((o.data||{}).venue||"")}</div></td>
+        <td class="px-3 py-2.5 text-xs text-zinc-600">${esc(String((o.data||{}).address||"").split("\n")[0])}</td>
         <td class="px-3 py-2.5">${esc(o.client)}</td>
         <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${DO_STATUS_STYLE[s]}">${s}</span>${o.emailedAt?`<div class="text-[10px] text-zinc-400 mt-1">emailed</div>`:""}</td>
         <td class="px-3 py-2.5 text-xs text-zinc-600">${out.length ? esc(out.slice(0,2).map(r=>`${r.d} (${(parseFloat(r.q)||1)-(parseFloat(r.ret)||0)})`).join(", ")) + (out.length>2?` +${out.length-2} more`:"") : "—"}</td>
@@ -1141,7 +1142,7 @@ function openDO(id){
   const o = state.deliveryOrders.find(x => x.id === id); if (!o) return;
   openModal("doForm", { id:o.id, signedAt:o.signedAt, wasSigned:o.signed, locked:o.signed, form:doFormFromRecord(o) });
 }
-const DOF = ["doNo","date","type","projNo","projName","venue","client","contact","address","phone","delDate","driver","vehicle","remarks","issuedBy","issuedDate","receivedBy","receivedDate","custEmail","opsEmail"];
+const DOF = ["doNo","date","type","client","contact","address","phone","delDate","driver","vehicle","remarks","issuedBy","issuedDate","receivedBy","receivedDate","custEmail","opsEmail"];
 function doCollect(){
   const m = ui.modal; if (!m || m.type!=="doForm") return null;
   const f = m.data.form;
@@ -1149,15 +1150,15 @@ function doCollect(){
   const rows = [];
   document.querySelectorAll("#do-rows tr").forEach(tr => {
     const i = parseInt(tr.dataset.i,10), old = f.rows[i]||{};
-    rows.push({ d:tr.querySelector(".dd").value, q:tr.querySelector(".dq").value, u:tr.querySelector(".du").value, c:tr.querySelector(".dc").value,
-      t:tr.querySelector(".dt").checked, r:tr.querySelector(".dr").value, ret:tr.querySelector(".dret")?tr.querySelector(".dret").value:(old.ret||""), retOn:old.retOn||"" });
+    rows.push({ d:tr.querySelector(".dd").value, q:tr.querySelector(".dq").value, u:tr.querySelector(".du").value,
+      r:tr.querySelector(".dr").value, ret:tr.querySelector(".dret")?tr.querySelector(".dret").value:(old.ret||""), retOn:old.retOn||"" });
   });
   if (rows.length) f.rows = rows;
   return f;
 }
-function doAddRow(){ const f = doCollect(); f.rows.push({d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""}); ui.noCollect = true; render(); }
-function doDelRow(i){ const f = doCollect(); f.rows.splice(i,1); if(!f.rows.length) f.rows.push({d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""}); ui.noCollect = true; render(); }
-function doMarkAllReturned(){ const f = doCollect(); f.rows.forEach(r => { if (r.t && String(r.d).trim()) { r.ret = String(r.q||1); } }); ui.noCollect = true; render(); }
+function doAddRow(){ const f = doCollect(); f.rows.push({d:"",q:"",u:"",r:"",ret:""}); ui.noCollect = true; render(); }
+function doDelRow(i){ const f = doCollect(); f.rows.splice(i,1); if(!f.rows.length) f.rows.push({d:"",q:"",u:"",r:"",ret:""}); ui.noCollect = true; render(); }
+function doMarkAllReturned(){ const f = doCollect(); f.rows.forEach(r => { if (String(r.d).trim()) { r.ret = String(r.q||1); } }); ui.noCollect = true; render(); }
 function doAdmin(action){
   if (ui.unlocked) { action(); return; }
   const saved = ui.modal; doCollect();
@@ -1174,16 +1175,14 @@ function doFormModal(m){
   const signed = !!(m.wasSigned);
   const lblDeliv = f.type==="delivery" ? "Delivered by (Creative Rock)" : f.type==="pickup" ? "Released by (Creative Rock)" : "Received back by (Creative Rock)";
   const lblRecv = f.type==="delivery" ? "Received by (customer)" : f.type==="pickup" ? "Collected by (customer)" : "Returned by (customer)";
-  const hasCollect = f.rows.some(r => r.t && String(r.d||"").trim());
+  const tracksReturn = f.type !== "return";
   const rowsHtml = f.rows.map((r,i) => `<tr data-i="${i}" class="border-b border-zinc-100 align-top">
       <td class="px-1 py-1 text-zinc-400 text-center w-7">${i+1}</td>
       <td class="px-1 py-1"><input class="dd ${inp}" value="${esc(r.d)}" placeholder="Item description" ${dis}></td>
       <td class="px-1 py-1 w-16"><input class="dq ${inp}" inputmode="decimal" value="${esc(r.q)}" ${dis}></td>
       <td class="px-1 py-1 w-16"><input class="du ${inp}" value="${esc(r.u)}" placeholder="pcs" ${dis}></td>
-      <td class="px-1 py-1 w-28"><select class="dc ${inp}" ${dis}>${DO_CONDITIONS.map(c=>`<option ${r.c===c?"selected":""}>${c}</option>`).join("")}</select></td>
-      <td class="px-1 py-2 w-14 text-center"><input type="checkbox" class="dt" ${r.t?"checked":""} ${dis} title="To be collected back after the event"></td>
       <td class="px-1 py-1"><input class="dr ${inp}" value="${esc(r.r)}" ${dis}></td>
-      ${signed ? `<td class="px-1 py-1 w-20">${r.t?`<input class="dret ${inp}" inputmode="decimal" value="${esc(r.ret)}" placeholder="0">`:`<span class="text-zinc-300 px-2">—</span>`}</td>` : ""}
+      ${signed && tracksReturn ? `<td class="px-1 py-1 w-20"><input class="dret ${inp}" inputmode="decimal" value="${esc(r.ret)}" placeholder="0"></td>` : ""}
       <td class="px-1 py-1 w-8 no-print">${locked?"":`<button onclick="App.doDelRow(${i})" class="text-zinc-400 hover:text-red-600 px-2" title="Remove row">&times;</button>`}</td>
     </tr>`).join("");
   return `<div role="dialog" aria-modal="true" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm overflow-auto p-3 sm:p-6">
@@ -1191,7 +1190,7 @@ function doFormModal(m){
       <div class="flex items-start justify-between gap-3 border-b-2 border-zinc-900 pb-3 mb-4">
         <div><div class="text-xl font-bold tracking-wide">DELIVERY ORDER</div><div class="text-xs text-zinc-500">Creative Rock Pte Ltd, Singapore</div></div>
         <div class="flex items-center gap-2 no-print">
-          ${signed?`<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${DO_STATUS_STYLE[doStatus({signed:true,data:{rows:f.rows}})]}">${doStatus({signed:true,data:{rows:f.rows}})}</span>`:`<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${DO_STATUS_STYLE.Draft}">Draft</span>`}
+          ${signed?`<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${DO_STATUS_STYLE[doStatus({signed:true,type:f.type,data:{rows:f.rows}})]}">${doStatus({signed:true,type:f.type,data:{rows:f.rows}})}</span>`:`<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${DO_STATUS_STYLE.Draft}">Draft</span>`}
           <button onclick="App.closeModal()" class="px-3 py-1.5 rounded-lg border border-zinc-200 text-sm">Close</button>
         </div>
       </div>
@@ -1200,19 +1199,17 @@ function doFormModal(m){
         ${fld("doNo","DO No.")}${fld("date","Date","date")}
         <div><label class="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 mb-1">Type</label><select id="dof_type" onchange="App.doTypeChanged()" class="${inp}" ${dis}>${Object.keys(DO_TYPES).map(k=>`<option value="${k}" ${f.type===k?"selected":""}>${DO_TYPES[k]}</option>`).join("")}</select></div>
       </div>
-      <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 mt-5 mb-2">Job / Event</div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${fld("projNo","Job no.")}${fld("projName","Event name")}${fld("venue","Venue","text","sm:col-span-2")}</div>
       <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 mt-5 mb-2">${f.type==="delivery"?"Delivered to":f.type==="pickup"?"Customer":"Collected from"}</div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${fld("client","Client / company")}${fld("contact","Contact person")}
-        <div class="sm:col-span-2"><label class="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 mb-1">Address / loading point</label><textarea id="dof_address" rows="2" class="${inp}" ${dis}>${esc(f.address)}</textarea></div>
-        ${fld("phone","Contact phone","tel")}${fld("delDate","Date &amp; time","datetime-local")}${fld("driver","Driver")}${fld("vehicle","Vehicle no.")}</div>
+        <div class="sm:col-span-2"><label class="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 mb-1">Address / venue</label><textarea id="dof_address" rows="2" class="${inp}" ${dis}>${esc(f.address)}</textarea></div>
+        ${fld("phone","Customer contact","tel")}${fld("delDate","Date &amp; time","datetime-local")}${fld("driver","Driver")}${fld("vehicle","Vehicle no.")}</div>
       <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 mt-5 mb-2">Items</div>
-      <div class="overflow-x-auto"><table class="w-full text-sm" style="min-width:${signed?820:720}px">
-        <thead><tr class="bg-zinc-900 text-white text-[10px] uppercase tracking-wide"><th class="py-2">#</th><th class="text-left px-2">Description</th><th class="text-left px-2">Qty</th><th class="text-left px-2">Unit</th><th class="text-left px-2">Condition</th><th>Collect back</th><th class="text-left px-2">Remarks</th>${signed?`<th class="text-left px-2">Returned</th>`:""}<th class="no-print"></th></tr></thead>
+      <div class="overflow-x-auto"><table class="w-full text-sm" style="min-width:${signed&&tracksReturn?640:560}px">
+        <thead><tr class="bg-zinc-900 text-white text-[10px] uppercase tracking-wide"><th class="py-2">#</th><th class="text-left px-2">Description</th><th class="text-left px-2">Qty</th><th class="text-left px-2">Unit</th><th class="text-left px-2">Remarks</th>${signed&&tracksReturn?`<th class="text-left px-2">Returned</th>`:""}<th class="no-print"></th></tr></thead>
         <tbody id="do-rows">${rowsHtml}</tbody></table></div>
       <div class="flex flex-wrap gap-2 mt-2 no-print">
         ${locked?"":`<button onclick="App.doAddRow()" class="px-3 py-1.5 rounded-lg border border-zinc-200 text-sm font-semibold">+ Add item</button>`}
-        ${signed&&hasCollect?`<button onclick="App.doMarkAllReturned()" class="px-3 py-1.5 rounded-lg border border-zinc-200 text-sm font-semibold">Mark all collect-back items returned</button>`:""}
+        ${signed&&tracksReturn?`<button onclick="App.doMarkAllReturned()" class="px-3 py-1.5 rounded-lg border border-zinc-200 text-sm font-semibold">Mark all items returned</button>`:""}
       </div>
       <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 mt-5 mb-2">Remarks</div>
       <textarea id="dof_remarks" rows="2" class="${inp}" placeholder="Special instructions, access, loading bay, etc." ${dis}>${esc(f.remarks)}</textarea>
@@ -1229,7 +1226,7 @@ function doFormModal(m){
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${fld("custEmail","Customer email","email")}${fld("opsEmail","Copy to ops team")}</div>
         <div id="do-status" class="text-xs mt-2 text-zinc-500">${m.emailedAt?`Last emailed ${esc(String(m.emailedAt).slice(0,16).replace("T"," "))}`:""}</div>
       </div>
-      <p class="text-[11px] text-zinc-500 mt-4">Goods received in good order and condition unless stated above. Items marked “Collect back” remain the property of Creative Rock and will be collected after the event. This is not an invoice.</p>
+      <p class="text-[11px] text-zinc-500 mt-4">Goods received in good order and condition unless stated above. Rental items remain the property of Creative Rock and will be collected after the event. This is not an invoice.</p>
       <div class="flex flex-wrap gap-2 mt-4 no-print">
         <button onclick="App.saveDO()" class="px-4 py-2 rounded-xl accent text-white text-sm font-semibold">${m.id?"Save changes":"Save delivery order"}</button>
         <button onclick="App.sendDOEmail()" class="px-4 py-2 rounded-xl border border-zinc-300 text-sm font-semibold">Save &amp; email signed copy</button>
@@ -1269,7 +1266,7 @@ function doRecordFields(f, isSigned, prev){
   const today = todayStr();
   rows.forEach(r => { if ((parseFloat(r.ret)||0) > 0 && !r.retOn) r.retOn = today; if (!(parseFloat(r.ret)>0)) r.retOn = ""; });
   const data = Object.assign({}, f, { rows });
-  const row = { do_no:f.doNo.trim(), do_date:f.date||null, doc_type:f.type, job_no:f.projNo||null, event_name:f.projName||null, client:f.client||null, signed:isSigned, data, updated_at:new Date().toISOString() };
+  const row = { do_no:f.doNo.trim(), do_date:f.date||null, doc_type:f.type, job_no:null, event_name:null, client:f.client||null, signed:isSigned, data, updated_at:new Date().toISOString() };
   if (isSigned && !(prev && prev.signedAt)) row.signed_at = new Date().toISOString();
   return row;
 }
