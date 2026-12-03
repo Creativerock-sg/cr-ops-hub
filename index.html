@@ -34,6 +34,15 @@ tailwind.config = { theme: { extend: { colors: {
     color: transparent;
   }
 
+  /* ---- Delivery order print ---- */
+  @media print {
+    body * { visibility: hidden !important; }
+    #do-printable, #do-printable * { visibility: visible !important; }
+    #do-printable { position: absolute; left: 0; top: 0; width: 100%; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+    .no-print { display: none !important; }
+    #do-printable input, #do-printable textarea, #do-printable select { border-color: transparent !important; background: transparent !important; appearance: none; -webkit-appearance: none; }
+    #do-printable thead tr { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
   /* ---- Phone layout fixes ---- */
   body { overflow-wrap: anywhere; }
   #warehouse-grid-wrap, #inventory-grid-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -129,7 +138,8 @@ function defaultData(){
     witnesses: ["Ali","Abu","Siti","John","Admin"],
     adminPin: "1234",
     accessPassword: "team2026",
-    warehouseItems: []
+    warehouseItems: [],
+    deliveryOrders: []
   };
 }
 
@@ -156,7 +166,10 @@ let ui = {
   whSearch: "",
   whGroup: "Audio",
   whCategory: "All",
-  whFilters: {}
+  whFilters: {},
+  whView: "inventory",
+  doFilter: "All",
+  doSearch: ""
 };
 
 let lockTicker = null;
@@ -254,12 +267,13 @@ function warehouseItemToRow(w){
 
 async function loadData(){
   try {
-    const [itemsRes, eventsRes, witnessesRes, settingsRes, warehouseRes] = await Promise.all([
+    const [itemsRes, eventsRes, witnessesRes, settingsRes, warehouseRes, deliveryRes] = await Promise.all([
       sb.from("items").select("*").order("id"),
       sb.from("events").select("*").order("id", { ascending: false }),
       sb.from("witnesses").select("name").order("name"),
       sb.from("settings").select("*"),
-      sb.from("warehouse_items").select("*").order("id")
+      sb.from("warehouse_items").select("*").order("id"),
+      sb.from("delivery_orders").select("*").order("created_at", { ascending: false })
     ]);
     if (itemsRes.error || eventsRes.error || witnessesRes.error || settingsRes.error || warehouseRes.error) {
       throw itemsRes.error || eventsRes.error || witnessesRes.error || settingsRes.error || warehouseRes.error;
@@ -272,7 +286,8 @@ async function loadData(){
       witnesses: (witnessesRes.data || []).map(w => w.name),
       adminPin: settingsMap.admin_pin || "1234",
       accessPassword: settingsMap.access_password || "team2026",
-      warehouseItems: (warehouseRes.data || []).map(rowToWarehouseItem)
+      warehouseItems: (warehouseRes.data || []).map(rowToWarehouseItem),
+      deliveryOrders: (deliveryRes && !deliveryRes.error ? (deliveryRes.data || []) : []).map(rowToDO)
     };
     dataLoaded = true; dataSynced = true;
   } catch (e) {
@@ -289,6 +304,7 @@ function startRealtime(){
     .on("postgres_changes", { event: "*", schema: "public", table: "witnesses" }, handleRemoteChange)
     .on("postgres_changes", { event: "*", schema: "public", table: "settings" }, handleRemoteChange)
     .on("postgres_changes", { event: "*", schema: "public", table: "warehouse_items" }, handleRemoteChange)
+    .on("postgres_changes", { event: "*", schema: "public", table: "delivery_orders" }, handleRemoteChange)
     .subscribe();
 }
 let refetchQueued = false;
@@ -922,13 +938,16 @@ function updateAccessPassword(){
 
 /* ===================== FULL RENDER ===================== */
 function render(){
+  if (ui.modal && ui.modal.type === "doForm" && !ui.noCollect) { try { doCollect(); } catch(e) {} }
+  ui.noCollect = false;
   const app = document.getElementById("app");
   if (!ui.loggedIn) { app.innerHTML = renderLogin(); return; }
   app.innerHTML = renderShell();
   if (ui.section === "coldroom" && ui.tab === "inventory") renderInventoryGrid();
   if (ui.modal && (ui.modal.type === "newEvent" || ui.modal.type === "editEvent")) { renderEventBuilderResults(); renderEventBuilderSelected(); }
   if (ui.section === "coldroom" && ui.tab === "reports") renderPersonResults();
-  if (ui.section === "warehouse") renderWarehouseGrid();
+  if (ui.section === "warehouse") { if (ui.whView === "do") renderDOList(); else renderWarehouseGrid(); }
+  if (ui.modal && ui.modal.type === "doForm") initDoPads();
   if (ui.section === "manpower") mountManpowerIfNeeded();
   updateSyncBadge();
 }
@@ -1008,7 +1027,303 @@ function renderHomeTab(){
     </div>
   </div>`;
 }
+/* ===================== DELIVERY ORDERS (Warehouse > Delivery Orders) ===================== */
+const DO_EMAIL_ENDPOINT = ""; // set to the Supabase Edge Function URL (…/functions/v1/send-do) once deployed
+const DO_TYPES = { delivery:"Delivery to customer / site", pickup:"Customer pick-up (rental)", return:"Return collection" };
+const DO_CONDITIONS = ["Good","New","Used","Damaged","Missing"];
+const DO_STATUS_STYLE = {
+  "Draft":"bg-zinc-100 text-zinc-600 border-zinc-200",
+  "Completed":"bg-emerald-50 text-emerald-700 border-emerald-200",
+  "Out":"bg-amber-50 text-amber-700 border-amber-200",
+  "Part returned":"bg-orange-50 text-orange-700 border-orange-200",
+  "Returned":"bg-sky-50 text-sky-700 border-sky-200"
+};
+function rowToDO(r){
+  return { id:r.id, doNo:r.do_no, date:r.do_date||"", type:r.doc_type||"delivery", jobNo:r.job_no||"", eventName:r.event_name||"", client:r.client||"",
+    signed:!!r.signed, signedAt:r.signed_at||null, emailedAt:r.emailed_at||null, createdAt:r.created_at, data:r.data||{} };
+}
+function doRowsOf(o){ return ((o.data&&o.data.rows)||[]).filter(r => String(r.d||"").trim()); }
+function doOutstanding(o){
+  return doRowsOf(o).filter(r => r.t && (parseFloat(r.ret)||0) < (parseFloat(r.q)||1));
+}
+function doStatus(o){
+  if (!o.signed) return "Draft";
+  const coll = doRowsOf(o).filter(r => r.t);
+  if (!coll.length) return "Completed";
+  const out = doOutstanding(o);
+  if (!out.length) return "Returned";
+  const anyRet = coll.some(r => (parseFloat(r.ret)||0) > 0);
+  return anyRet ? "Part returned" : "Out";
+}
+function doNextNo(dateStr){
+  const d = (dateStr||todayStr()).replace(/-/g,"").slice(2);
+  const prefix = "DO-"+d+"-";
+  const nums = state.deliveryOrders.map(o=>o.doNo).filter(n=>String(n).startsWith(prefix)).map(n=>parseInt(String(n).slice(prefix.length),10)||0);
+  return prefix + String((nums.length?Math.max.apply(null,nums):0)+1).padStart(3,"0");
+}
+function doBlankForm(){
+  const d = todayStr();
+  return { doNo:doNextNo(d), date:d, type:"delivery", projNo:"", projName:"", venue:"", client:"", contact:"", address:"", phone:"", delDate:"", driver:"", vehicle:"",
+    remarks:"", issuedBy:"", issuedDate:"", receivedBy:"", receivedDate:"", custEmail:"", opsEmail:"", sig1:"", sig2:"",
+    rows:[{d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""},{d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""},{d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""}] };
+}
+function doFormFromRecord(o){
+  const f = Object.assign(doBlankForm(), o.data||{});
+  f.doNo = o.doNo; f.date = o.date||f.date; f.type = o.type||f.type;
+  if (!f.rows || !f.rows.length) f.rows = [{d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""}];
+  return f;
+}
+
+/* ---------- Warehouse view switch ---------- */
+function setWhView(v){ ui.whView = v; render(); }
 function renderWarehouseTab(){
+  const outCount = state.deliveryOrders.filter(o => { const s = doStatus(o); return s==="Out"||s==="Part returned"; }).length;
+  const btn = (key,label,badge) => `<button onclick="App.setWhView('${key}')" class="px-5 py-2 rounded-xl text-sm font-semibold border ${ui.whView===key?"accent text-white border-transparent shadow-sm":"bg-white border-zinc-200 text-zinc-600"}">${label}${badge?` <span class="ml-1 mono px-1.5 py-0.5 rounded-full text-[10px] ${ui.whView===key?"bg-white/20":"bg-amber-100 text-amber-800"}">${badge}</span>`:""}</button>`;
+  return `<div class="space-y-4">
+    <div class="flex gap-2 flex-wrap border-b border-zinc-200 pb-3">${btn("inventory","Inventory",0)}${btn("do","Delivery Orders",outCount)}</div>
+    ${ui.whView==="do" ? renderDOTab() : renderWarehouseInventory()}
+  </div>`;
+}
+
+/* ---------- Delivery Orders list / tracker ---------- */
+function setDoFilter(f){ ui.doFilter = f; render(); }
+function onDoSearchInput(v){ ui.doSearch = v; renderDOList(); }
+function renderDOTab(){
+  const counts = { All: state.deliveryOrders.length, Draft:0, Outstanding:0, Returned:0, Completed:0 };
+  state.deliveryOrders.forEach(o => { const s = doStatus(o);
+    if (s==="Draft") counts.Draft++; else if (s==="Out"||s==="Part returned") counts.Outstanding++; else if (s==="Returned") counts.Returned++; else counts.Completed++; });
+  const chips = ["All","Outstanding","Draft","Returned","Completed"].map(c => `<button onclick="App.setDoFilter('${c}')" class="px-3.5 py-1.5 rounded-full text-xs font-semibold border ${ui.doFilter===c?"accent text-white border-transparent":"bg-white border-zinc-200 text-zinc-600"}">${c==="Outstanding"?"Out / to collect":c} <span class="ml-1 mono px-1.5 py-0.5 rounded-full text-[10px] ${ui.doFilter===c?"bg-white/20":"bg-zinc-100"}">${counts[c]}</span></button>`).join("");
+  return `<div class="space-y-4">
+    <div class="flex flex-col sm:flex-row gap-3">
+      <div class="relative flex-1">
+        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400">${ICON.search}</span>
+        <input oninput="App.onDoSearchInput(this.value)" value="${esc(ui.doSearch)}" placeholder="Search DO no., job, client, venue..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm outline-none focus:ring-2 focus:ring-indigo-500/30">
+      </div>
+      <button onclick="App.openNewDO()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl accent text-white text-sm font-medium hover:bg-black">${ICON.plus} New Delivery Order</button>
+    </div>
+    <div class="flex gap-2 flex-wrap">${chips}</div>
+    <div id="do-list-wrap"></div>
+  </div>`;
+}
+function renderDOList(){
+  const wrap = document.getElementById("do-list-wrap"); if (!wrap) return;
+  const q = (ui.doSearch||"").toLowerCase();
+  const list = state.deliveryOrders.filter(o => {
+    const s = doStatus(o);
+    if (ui.doFilter==="Outstanding" && !(s==="Out"||s==="Part returned")) return false;
+    if (ui.doFilter==="Draft" && s!=="Draft") return false;
+    if (ui.doFilter==="Returned" && s!=="Returned") return false;
+    if (ui.doFilter==="Completed" && s!=="Completed") return false;
+    if (!q) return true;
+    const d = o.data||{};
+    return [o.doNo,o.jobNo,o.eventName,o.client,d.venue,d.contact].join(" ").toLowerCase().includes(q);
+  }).sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.doNo).localeCompare(String(a.doNo)));
+  if (!list.length) { wrap.innerHTML = `<div class="text-center py-16 text-zinc-400 text-sm">${state.deliveryOrders.length?"No delivery orders match":"No delivery orders yet. Click “New Delivery Order” to create the first one."}</div>`; return; }
+  wrap.innerHTML = `<div class="bg-white border border-zinc-200 rounded-2xl overflow-x-auto"><table class="w-full text-sm" style="min-width:760px">
+    <thead><tr class="text-left text-[11px] uppercase tracking-wide text-zinc-500 border-b border-zinc-200">
+      <th class="px-3 py-2.5">DO No.</th><th class="px-3 py-2.5">Date</th><th class="px-3 py-2.5">Type</th><th class="px-3 py-2.5">Job / Event</th><th class="px-3 py-2.5">Client</th><th class="px-3 py-2.5">Status</th><th class="px-3 py-2.5">To collect</th>
+    </tr></thead><tbody>${list.map(o => {
+      const s = doStatus(o), out = doOutstanding(o);
+      return `<tr onclick="App.openDO('${o.id}')" class="border-b border-zinc-100 hover:bg-zinc-50 cursor-pointer align-top">
+        <td class="px-3 py-2.5 mono font-semibold whitespace-nowrap">${esc(o.doNo)}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap">${esc(o.date)}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap text-zinc-600">${esc(DO_TYPES[o.type]||o.type).split(" ")[0]}</td>
+        <td class="px-3 py-2.5"><div class="font-medium">${esc(o.jobNo)} ${esc(o.eventName)}</div><div class="text-xs text-zinc-500">${esc((o.data||{}).venue||"")}</div></td>
+        <td class="px-3 py-2.5">${esc(o.client)}</td>
+        <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${DO_STATUS_STYLE[s]}">${s}</span>${o.emailedAt?`<div class="text-[10px] text-zinc-400 mt-1">emailed</div>`:""}</td>
+        <td class="px-3 py-2.5 text-xs text-zinc-600">${out.length ? esc(out.slice(0,2).map(r=>`${r.d} (${(parseFloat(r.q)||1)-(parseFloat(r.ret)||0)})`).join(", ")) + (out.length>2?` +${out.length-2} more`:"") : "—"}</td>
+      </tr>`; }).join("")}</tbody></table></div>`;
+}
+
+/* ---------- Form modal ---------- */
+function openNewDO(){ openModal("doForm", { id:null, locked:false, form:doBlankForm() }); }
+function openDO(id){
+  const o = state.deliveryOrders.find(x => x.id === id); if (!o) return;
+  openModal("doForm", { id:o.id, signedAt:o.signedAt, wasSigned:o.signed, locked:o.signed, form:doFormFromRecord(o) });
+}
+const DOF = ["doNo","date","type","projNo","projName","venue","client","contact","address","phone","delDate","driver","vehicle","remarks","issuedBy","issuedDate","receivedBy","receivedDate","custEmail","opsEmail"];
+function doCollect(){
+  const m = ui.modal; if (!m || m.type!=="doForm") return null;
+  const f = m.data.form;
+  DOF.forEach(k => { const el = document.getElementById("dof_"+k); if (el) f[k] = el.value; });
+  const rows = [];
+  document.querySelectorAll("#do-rows tr").forEach(tr => {
+    const i = parseInt(tr.dataset.i,10), old = f.rows[i]||{};
+    rows.push({ d:tr.querySelector(".dd").value, q:tr.querySelector(".dq").value, u:tr.querySelector(".du").value, c:tr.querySelector(".dc").value,
+      t:tr.querySelector(".dt").checked, r:tr.querySelector(".dr").value, ret:tr.querySelector(".dret")?tr.querySelector(".dret").value:(old.ret||""), retOn:old.retOn||"" });
+  });
+  if (rows.length) f.rows = rows;
+  return f;
+}
+function doAddRow(){ const f = doCollect(); f.rows.push({d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""}); ui.noCollect = true; render(); }
+function doDelRow(i){ const f = doCollect(); f.rows.splice(i,1); if(!f.rows.length) f.rows.push({d:"",q:"",u:"",c:"Good",t:false,r:"",ret:""}); ui.noCollect = true; render(); }
+function doMarkAllReturned(){ const f = doCollect(); f.rows.forEach(r => { if (r.t && String(r.d).trim()) { r.ret = String(r.q||1); } }); ui.noCollect = true; render(); }
+function doAdmin(action){
+  if (ui.unlocked) { action(); return; }
+  const saved = ui.modal; doCollect();
+  requireAdmin(() => { ui.modal = saved; action(); });
+}
+function doUnlock(){ doAdmin(() => { ui.modal.data.locked = false; render(); }); }
+function doTypeChanged(){ doCollect(); render(); }
+function doClearPad(n){ const f = doCollect(); f["sig"+n] = ""; ui.noCollect = true; render(); }
+
+function doFormModal(m){
+  const f = m.form, locked = m.locked, dis = locked ? "disabled" : "";
+  const inp = "w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:bg-zinc-50 disabled:text-zinc-600";
+  const fld = (k,label,type,extra) => `<div class="${extra||""}"><label class="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 mb-1">${label}</label><input id="dof_${k}" type="${type||"text"}" value="${esc(f[k])}" class="${inp}" ${dis}></div>`;
+  const signed = !!(m.wasSigned);
+  const lblDeliv = f.type==="delivery" ? "Delivered by (Creative Rock)" : f.type==="pickup" ? "Released by (Creative Rock)" : "Received back by (Creative Rock)";
+  const lblRecv = f.type==="delivery" ? "Received by (customer)" : f.type==="pickup" ? "Collected by (customer)" : "Returned by (customer)";
+  const hasCollect = f.rows.some(r => r.t && String(r.d||"").trim());
+  const rowsHtml = f.rows.map((r,i) => `<tr data-i="${i}" class="border-b border-zinc-100 align-top">
+      <td class="px-1 py-1 text-zinc-400 text-center w-7">${i+1}</td>
+      <td class="px-1 py-1"><input class="dd ${inp}" value="${esc(r.d)}" placeholder="Item description" ${dis}></td>
+      <td class="px-1 py-1 w-16"><input class="dq ${inp}" inputmode="decimal" value="${esc(r.q)}" ${dis}></td>
+      <td class="px-1 py-1 w-16"><input class="du ${inp}" value="${esc(r.u)}" placeholder="pcs" ${dis}></td>
+      <td class="px-1 py-1 w-28"><select class="dc ${inp}" ${dis}>${DO_CONDITIONS.map(c=>`<option ${r.c===c?"selected":""}>${c}</option>`).join("")}</select></td>
+      <td class="px-1 py-2 w-14 text-center"><input type="checkbox" class="dt" ${r.t?"checked":""} ${dis} title="To be collected back after the event"></td>
+      <td class="px-1 py-1"><input class="dr ${inp}" value="${esc(r.r)}" ${dis}></td>
+      ${signed ? `<td class="px-1 py-1 w-20">${r.t?`<input class="dret ${inp}" inputmode="decimal" value="${esc(r.ret)}" placeholder="0">`:`<span class="text-zinc-300 px-2">—</span>`}</td>` : ""}
+      <td class="px-1 py-1 w-8 no-print">${locked?"":`<button onclick="App.doDelRow(${i})" class="text-zinc-400 hover:text-red-600 px-2" title="Remove row">&times;</button>`}</td>
+    </tr>`).join("");
+  return `<div role="dialog" aria-modal="true" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm overflow-auto p-3 sm:p-6">
+    <div id="do-printable" class="bg-white rounded-[20px] border border-zinc-200 w-full max-w-4xl mx-auto p-5 sm:p-7 do-printable">
+      <div class="flex items-start justify-between gap-3 border-b-2 border-zinc-900 pb-3 mb-4">
+        <div><div class="text-xl font-bold tracking-wide">DELIVERY ORDER</div><div class="text-xs text-zinc-500">Creative Rock Pte Ltd, Singapore</div></div>
+        <div class="flex items-center gap-2 no-print">
+          ${signed?`<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${DO_STATUS_STYLE[doStatus({signed:true,data:{rows:f.rows}})]}">${doStatus({signed:true,data:{rows:f.rows}})}</span>`:`<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${DO_STATUS_STYLE.Draft}">Draft</span>`}
+          <button onclick="App.closeModal()" class="px-3 py-1.5 rounded-lg border border-zinc-200 text-sm">Close</button>
+        </div>
+      </div>
+      ${locked ? `<div class="no-print mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs flex flex-wrap items-center justify-between gap-2"><span>This DO is signed, so the details are locked. You can still record returned items below.</span><button onclick="App.doUnlock()" class="px-3 py-1 rounded-lg bg-white border border-amber-300 font-semibold">Edit details (admin PIN)</button></div>` : ""}
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        ${fld("doNo","DO No.")}${fld("date","Date","date")}
+        <div><label class="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 mb-1">Type</label><select id="dof_type" onchange="App.doTypeChanged()" class="${inp}" ${dis}>${Object.keys(DO_TYPES).map(k=>`<option value="${k}" ${f.type===k?"selected":""}>${DO_TYPES[k]}</option>`).join("")}</select></div>
+      </div>
+      <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 mt-5 mb-2">Job / Event</div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${fld("projNo","Job no.")}${fld("projName","Event name")}${fld("venue","Venue","text","sm:col-span-2")}</div>
+      <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 mt-5 mb-2">${f.type==="delivery"?"Delivered to":f.type==="pickup"?"Customer":"Collected from"}</div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${fld("client","Client / company")}${fld("contact","Contact person")}
+        <div class="sm:col-span-2"><label class="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500 mb-1">Address / loading point</label><textarea id="dof_address" rows="2" class="${inp}" ${dis}>${esc(f.address)}</textarea></div>
+        ${fld("phone","Contact phone","tel")}${fld("delDate","Date &amp; time","datetime-local")}${fld("driver","Driver")}${fld("vehicle","Vehicle no.")}</div>
+      <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 mt-5 mb-2">Items</div>
+      <div class="overflow-x-auto"><table class="w-full text-sm" style="min-width:${signed?820:720}px">
+        <thead><tr class="bg-zinc-900 text-white text-[10px] uppercase tracking-wide"><th class="py-2">#</th><th class="text-left px-2">Description</th><th class="text-left px-2">Qty</th><th class="text-left px-2">Unit</th><th class="text-left px-2">Condition</th><th>Collect back</th><th class="text-left px-2">Remarks</th>${signed?`<th class="text-left px-2">Returned</th>`:""}<th class="no-print"></th></tr></thead>
+        <tbody id="do-rows">${rowsHtml}</tbody></table></div>
+      <div class="flex flex-wrap gap-2 mt-2 no-print">
+        ${locked?"":`<button onclick="App.doAddRow()" class="px-3 py-1.5 rounded-lg border border-zinc-200 text-sm font-semibold">+ Add item</button>`}
+        ${signed&&hasCollect?`<button onclick="App.doMarkAllReturned()" class="px-3 py-1.5 rounded-lg border border-zinc-200 text-sm font-semibold">Mark all collect-back items returned</button>`:""}
+      </div>
+      <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 mt-5 mb-2">Remarks</div>
+      <textarea id="dof_remarks" rows="2" class="${inp}" placeholder="Special instructions, access, loading bay, etc." ${dis}>${esc(f.remarks)}</textarea>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 mt-6">
+        ${[1,2].map(n => `<div>
+          <div class="text-xs font-bold uppercase">${n===1?lblDeliv:lblRecv}</div>
+          <canvas id="dopad${n}" class="block w-full rounded-lg border border-dashed border-zinc-400 bg-zinc-50" style="height:120px;touch-action:none"></canvas>
+          <div class="flex justify-between items-center text-[11px] text-zinc-400 mt-1 no-print"><span>${locked?"Signed":(n===1?"Sign above":"Customer signs above")}</span>${locked?"":`<button onclick="App.doClearPad(${n})" class="px-2 py-0.5 rounded border border-zinc-200 text-zinc-600">Clear</button>`}</div>
+          <div class="grid grid-cols-2 gap-2 mt-1">${n===1?fld("issuedBy","Name")+fld("issuedDate","Date / time"):fld("receivedBy","Name")+fld("receivedDate","Date / time")}</div>
+        </div>`).join("")}
+      </div>
+      <div class="no-print mt-6 p-4 rounded-xl border border-zinc-200 bg-zinc-50">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-900 mb-2">Email signed copy</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${fld("custEmail","Customer email","email")}${fld("opsEmail","Copy to ops team")}</div>
+        <div id="do-status" class="text-xs mt-2 text-zinc-500">${m.emailedAt?`Last emailed ${esc(String(m.emailedAt).slice(0,16).replace("T"," "))}`:""}</div>
+      </div>
+      <p class="text-[11px] text-zinc-500 mt-4">Goods received in good order and condition unless stated above. Items marked “Collect back” remain the property of Creative Rock and will be collected after the event. This is not an invoice.</p>
+      <div class="flex flex-wrap gap-2 mt-4 no-print">
+        <button onclick="App.saveDO()" class="px-4 py-2 rounded-xl accent text-white text-sm font-semibold">${m.id?"Save changes":"Save delivery order"}</button>
+        <button onclick="App.sendDOEmail()" class="px-4 py-2 rounded-xl border border-zinc-300 text-sm font-semibold">Save &amp; email signed copy</button>
+        <button onclick="App.printDO()" class="px-4 py-2 rounded-xl border border-zinc-200 text-sm font-semibold">Print / PDF</button>
+        ${m.id?`<button onclick="App.deleteDO()" class="ml-auto px-4 py-2 rounded-xl border border-red-200 text-red-600 text-sm font-semibold">Delete</button>`:""}
+      </div>
+    </div></div>`;
+}
+
+/* ---------- Signature pads ---------- */
+function initDoPads(){
+  const m = ui.modal; if (!m || m.type!=="doForm") return;
+  [1,2].forEach(n => {
+    const c = document.getElementById("dopad"+n); if (!c) return;
+    const ctx = c.getContext("2d"), r = c.getBoundingClientRect(), d = window.devicePixelRatio||1;
+    c.width = Math.round(r.width*d); c.height = Math.round(r.height*d);
+    ctx.setTransform(d,0,0,d,0,0); ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#111"; ctx.fillStyle = "#111";
+    const keep = m.data.form["sig"+n];
+    if (keep) { const im = new Image(); im.onload = () => ctx.drawImage(im,0,0,r.width,r.height); im.src = keep; }
+    if (m.data.locked) { c.style.opacity = "1"; return; }
+    let drawing = false, last = null;
+    const pos = e => { const b = c.getBoundingClientRect(); return { x:e.clientX-b.left, y:e.clientY-b.top }; };
+    c.addEventListener("pointerdown", e => { drawing = true; last = pos(e); c.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.arc(last.x,last.y,1.1,0,6.3); ctx.fill(); e.preventDefault(); });
+    c.addEventListener("pointermove", e => { if (!drawing) return; const p = pos(e); ctx.beginPath(); ctx.moveTo(last.x,last.y); ctx.lineTo(p.x,p.y); ctx.stroke(); last = p; e.preventDefault(); });
+    const end = () => { if (!drawing) return; drawing = false;
+      m.data.form["sig"+n] = c.toDataURL("image/png");
+      const key = n===2 ? "dof_receivedDate" : "dof_issuedDate", el = document.getElementById(key);
+      if (el && !el.value) { const t = new Date(), p2 = x => String(x).padStart(2,"0"); el.value = t.getFullYear()+"-"+p2(t.getMonth()+1)+"-"+p2(t.getDate())+" "+p2(t.getHours())+":"+p2(t.getMinutes()); } };
+    c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
+  });
+}
+
+/* ---------- Save / email / print / delete ---------- */
+function doStatusMsg(kind,msg){ const el = document.getElementById("do-status"); if (!el) return; el.textContent = msg; el.className = "text-xs mt-2 " + (kind==="err"?"text-red-600":kind==="ok"?"text-emerald-700":"text-zinc-500"); }
+function doRecordFields(f, isSigned, prev){
+  const rows = f.rows.filter(r => String(r.d||"").trim());
+  const today = todayStr();
+  rows.forEach(r => { if ((parseFloat(r.ret)||0) > 0 && !r.retOn) r.retOn = today; if (!(parseFloat(r.ret)>0)) r.retOn = ""; });
+  const data = Object.assign({}, f, { rows });
+  const row = { do_no:f.doNo.trim(), do_date:f.date||null, doc_type:f.type, job_no:f.projNo||null, event_name:f.projName||null, client:f.client||null, signed:isSigned, data, updated_at:new Date().toISOString() };
+  if (isSigned && !(prev && prev.signedAt)) row.signed_at = new Date().toISOString();
+  return row;
+}
+async function doPersist(){
+  const m = ui.modal, f = doCollect();
+  if (!f.doNo.trim()) { doStatusMsg("err","Enter a DO number."); return null; }
+  const isSigned = !!(f.sig2 && String(f.receivedBy||"").trim());
+  const row = doRecordFields(f, isSigned, m.data);
+  let res;
+  if (m.data.id) res = await sb.from("delivery_orders").update(row).eq("id", m.data.id).select().single();
+  else {
+    res = await sb.from("delivery_orders").insert(row).select().single();
+    if (res.error && res.error.code === "23505") { await loadData(); row.do_no = doNextNo(f.date); f.doNo = row.do_no; row.data.doNo = row.do_no; res = await sb.from("delivery_orders").insert(row).select().single(); }
+  }
+  if (res.error) { doStatusMsg("err","Could not save: " + res.error.message); return null; }
+  return res.data;
+}
+async function saveDO(){
+  const rec = await doPersist(); if (!rec) return;
+  await loadData(); ui.modal = null; render(); toast("Delivery order " + rec.do_no + " saved");
+}
+async function sendDOEmail(){
+  const f = doCollect();
+  const emails = String(f.custEmail||"").split(/[,;\s]+/).filter(Boolean);
+  if (!(f.sig2 && String(f.receivedBy||"").trim())) { doStatusMsg("err","The customer needs to sign and enter their name first."); return; }
+  if (!emails.length || emails.some(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))) { doStatusMsg("err","Enter a valid customer email address."); return; }
+  const rec = await doPersist(); if (!rec) return;
+  if (!DO_EMAIL_ENDPOINT) { await loadData(); ui.modal = null; render(); toast("Saved. Email sending isn't connected yet."); return; }
+  let code = ""; try { code = localStorage.getItem("cr_do_team_code") || ""; } catch(e) {}
+  if (!code) { code = prompt("Enter the team code to send email:") || ""; if (!code) { doStatusMsg("err","Saved, but not emailed (no team code)."); return; } }
+  doStatusMsg("info","Sending...");
+  try {
+    const body = Object.assign({}, rec.data, { doNo:rec.do_no, doType:rec.doc_type, doDate:rec.do_date });
+    const r = await fetch(DO_EMAIL_ENDPOINT, { method:"POST", headers:{ "Content-Type":"application/json", "x-team-code":code }, body:JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch(e) {}
+    if (r.status === 401) { try { localStorage.removeItem("cr_do_team_code"); } catch(e) {} doStatusMsg("err","Wrong team code. Saved, not emailed."); return; }
+    if (!r.ok || j.error) { doStatusMsg("err","Saved, but email failed: " + (j.error || r.status)); return; }
+    try { localStorage.setItem("cr_do_team_code", code); } catch(e) {}
+    await sb.from("delivery_orders").update({ emailed_at:new Date().toISOString() }).eq("id", rec.id);
+    await loadData(); ui.modal = null; render(); toast("Saved and emailed to " + f.custEmail);
+  } catch(e) { doStatusMsg("err","Saved, but there is no connection to send the email."); }
+}
+function printDO(){ doCollect(); window.print(); }
+function deleteDO(){
+  doAdmin(async () => {
+    const m = ui.modal; if (!m || !m.data.id) return;
+    if (!confirm("Delete this delivery order permanently? This cannot be undone.")) return;
+    const { error } = await sb.from("delivery_orders").delete().eq("id", m.data.id);
+    if (error) { toast("Could not delete: " + error.message); return; }
+    await loadData(); ui.modal = null; render(); toast("Delivery order deleted");
+  });
+}
+
+function renderWarehouseInventory(){
   const groupCounts = {};
   WAREHOUSE_GROUPS.forEach(g => { groupCounts[g] = state.warehouseItems.filter(i=>i.groupName===g).length; });
   const itemsInGroup = state.warehouseItems.filter(i => i.groupName === ui.whGroup);
@@ -1631,6 +1946,7 @@ function renderModal(){
   if (m.type === "deleteEvent") return deleteEventModal(m.data);
   if (m.type === "settings") return settingsModal();
   if (m.type === "pin") return pinModal();
+  if (m.type === "doForm") return doFormModal(m.data);
   return "";
 }
 function modalWrap(inner, maxw, extra){
@@ -1823,7 +2139,8 @@ window.App = {
   setReportFilter, onPersonSearchInput, exportCsv,
   onWhSearchInput, setWhCategory, setWhGroup, setWhFilter, jumpWh, jumpWhEl, onWhFormGroupChange, openAddWarehouseItem, openEditWarehouseItem, saveWarehouseItemForm,
   openDeleteWarehouseItem, confirmDeleteWarehouseItem, toggleWarehouseStatusFields,
-  submitPin, submitLogin, closeModal, lockNow, unlockManpower
+  submitPin, submitLogin, closeModal, lockNow, unlockManpower,
+  setWhView, setDoFilter, onDoSearchInput, openNewDO, openDO, doAddRow, doDelRow, doMarkAllReturned, doUnlock, doTypeChanged, doClearPad, saveDO, sendDOEmail, printDO, deleteDO
 };
 
 /* ===================== INIT ===================== */
