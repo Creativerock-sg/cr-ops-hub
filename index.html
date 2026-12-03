@@ -1098,7 +1098,7 @@ function renderDOTab(){
     <div class="flex flex-col sm:flex-row gap-3">
       <div class="relative flex-1">
         <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400">${ICON.search}</span>
-        <input oninput="App.onDoSearchInput(this.value)" value="${esc(ui.doSearch)}" placeholder="Search DO no., client, address..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm outline-none focus:ring-2 focus:ring-indigo-500/30">
+        <input oninput="App.onDoSearchInput(this.value)" value="${esc(ui.doSearch)}" placeholder="Search DO no., client, address, items (e.g. mic, drape)..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm outline-none focus:ring-2 focus:ring-indigo-500/30">
       </div>
       <button onclick="App.openNewDO()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl accent text-white text-sm font-medium hover:bg-black">${ICON.plus} New Delivery Order</button>
     </div>
@@ -1117,7 +1117,7 @@ function renderDOList(){
     if (ui.doFilter==="Completed" && s!=="Completed") return false;
     if (!q) return true;
     const d = o.data||{};
-    return [o.doNo,o.client,d.address,d.contact,d.phone].join(" ").toLowerCase().includes(q);
+    return [o.doNo,o.client,d.address,d.contact,d.phone,d.driver,d.vehicle].concat(doRowsOf(o).map(r=>(r.d||"")+" "+(r.r||""))).join(" ").toLowerCase().includes(q);
   }).sort((a,b) => String(b.date).localeCompare(String(a.date)) || String(b.doNo).localeCompare(String(a.doNo)));
   if (!list.length) { wrap.innerHTML = `<div class="text-center py-16 text-zinc-400 text-sm">${state.deliveryOrders.length?"No delivery orders match":"No delivery orders yet. Click “New Delivery Order” to create the first one."}</div>`; return; }
   wrap.innerHTML = `<div class="bg-white border border-zinc-200 rounded-2xl overflow-x-auto"><table class="w-full text-sm" style="min-width:760px">
